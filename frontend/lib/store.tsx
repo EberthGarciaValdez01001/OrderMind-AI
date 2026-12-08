@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -31,6 +32,8 @@ function uid(prefix: string): string {
   return `${prefix}-${Date.now()}-${counter}`;
 }
 
+const STORAGE_KEY = "ordermind.workspace.v1";
+
 interface StoreValue {
   orders: Order[];
   products: Product[];
@@ -50,6 +53,7 @@ interface StoreValue {
   addProduct: (product: Omit<Product, "updatedAt">) => void;
   adjustStock: (sku: string, delta: number) => void;
   toggleAgent: (id: string) => void;
+  resetDemo: () => void;
   createIntakeOrder: (input: {
     text: string;
     channel: Order["channel"];
@@ -110,6 +114,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [agents, setAgents] = useState<Agent[]>(seedAgents);
   const [logs, setLogs] = useState<LogEntry[]>(seedLogs);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const data = JSON.parse(raw) as Partial<{
+          orders: Order[];
+          products: Product[];
+          customers: Customer[];
+          agents: Agent[];
+          logs: LogEntry[];
+        }>;
+        if (Array.isArray(data.orders) && data.orders.length > 0) setOrders(data.orders);
+        if (Array.isArray(data.products) && data.products.length > 0)
+          setProducts(data.products);
+        if (Array.isArray(data.customers) && data.customers.length > 0)
+          setCustomers(data.customers);
+        if (Array.isArray(data.agents) && data.agents.length > 0) setAgents(data.agents);
+        if (Array.isArray(data.logs) && data.logs.length > 0) setLogs(data.logs);
+      }
+    } catch {
+      // Corrupt or unavailable storage: keep the seeded workspace.
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ orders, products, customers, agents, logs }),
+      );
+    } catch {
+      // Quota exceeded: the session still works without persistence.
+    }
+  }, [hydrated, orders, products, customers, agents, logs]);
 
   const pushToast = useCallback((toast: Omit<Toast, "id">) => {
     const id = uid("toast");
@@ -357,8 +399,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleAgent = useCallback(
-    (id: string) => {
-      setAgents((current) =>
+    (id: string) => {      setAgents((current) =>
         current.map((agent) =>
           agent.id === id
             ? {
@@ -384,6 +425,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     [agents, pushToast],
   );
+
+  const resetDemo = useCallback(() => {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    setOrders(seedOrders);
+    setProducts(seedProducts);
+    setCustomers(seedCustomers);
+    setAgents(seedAgents);
+    setLogs(seedLogs);
+    pushToast({
+      tone: "info",
+      title: "Demo data reset",
+      description: "Orders, stock, agents and approvals are back to the seeded state.",
+    });
+  }, [pushToast]);
 
   const createIntakeOrder = useCallback(
     (input: {
@@ -531,6 +590,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addProduct,
       adjustStock,
       toggleAgent,
+      resetDemo,
       createIntakeOrder,
       pushToast,
       dismissToast,
@@ -554,6 +614,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       addProduct,
       adjustStock,
       toggleAgent,
+      resetDemo,
       createIntakeOrder,
       pushToast,
       dismissToast,

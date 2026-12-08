@@ -170,9 +170,60 @@ def customers(db: Session = Depends(get_db)):
     return [customer_dict(c) for c in db.query(Customer).order_by(Customer.id)]
 
 
+@router.post("/extract")
+async def extract_only(request: Request, file: UploadFile = File(...)):
+    """Text out of any file, using SIE. Used by the product app's intake.
+
+    The product app is currency-agnostic here: it only asks for the text and
+    builds its own order, so this endpoint stays small and reusable.
+    """
+    data = await file.read()
+    if not data:
+        raise HTTPException(400, "Empty file")
+
+    name = (file.filename or "upload").lower()
+    ctype = (file.content_type or "").lower()
+    if name.endswith(".pdf") or ctype == "application/pdf":
+        kind = "pdf"
+    elif name.endswith((".png", ".jpg", ".jpeg", ".webp", ".heic")) or ctype.startswith("image"):
+        kind = "image"
+    elif name.endswith((".wav", ".mp3", ".m4a", ".ogg", ".webm")) or ctype.startswith("audio"):
+        kind = "audio"
+    else:
+        kind = "text"
+
+    if kind == "text":
+        return {
+            "text": data.decode("utf-8", "ignore").strip(),
+            "model": "utf-8",
+            "input_type": "text",
+        }
+
+    gw: SIEGateway = request.app.state.gateway
+    if not gw.enabled:
+        raise HTTPException(503, "SIE_API_KEY is not configured on the engine")
+
+    try:
+        if kind == "audio":
+            result = gw.transcribe(
+                data, file.filename or "note.wav", ctype or "audio/wav"
+            )
+        elif kind == "image":
+            result = gw.ocr(data, file.filename or "chit.png")
+        else:
+            result = gw.pdf_to_markdown(data)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"SIE extraction failed: {exc}") from exc
+
+    return {
+        "text": result.get("text", ""),
+        "model": result.get("model"),
+        "input_type": kind,
+    }
+
+
 @router.get("/orders")
-def list_orders(db: Session = Depends(get_db), limit: int = 50):
-    rows = db.query(Order).order_by(Order.created_at.desc()).limit(limit).all()
+def list_orders(db: Session = Depends(get_db), limit: int = 50):    rows = db.query(Order).order_by(Order.created_at.desc()).limit(limit).all()
     return [order_summary(o) for o in rows]
 
 

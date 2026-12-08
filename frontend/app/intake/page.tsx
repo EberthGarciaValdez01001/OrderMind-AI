@@ -14,6 +14,7 @@ import {
   Progress,
 } from "@/components/ui";
 import { money } from "@/lib/format";
+import { PREVIEW_TEXT, parseFile } from "@/lib/parse";
 import { useStore } from "@/lib/store";
 import type { Channel } from "@/lib/types";
 import { CHANNEL_META } from "@/lib/ui";
@@ -63,6 +64,11 @@ export default function IntakePage() {
   const [customerId, setCustomerId] = useState("C-001");
   const [language, setLanguage] = useState<"es" | "en">("es");
   const [fileName, setFileName] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [parsing, setParsing] = useState(false);
+  const [parseInfo, setParseInfo] = useState<{ engine: string; preview: boolean } | null>(
+    null,
+  );
   const [dragging, setDragging] = useState(false);
   const [stage, setStage] = useState(-1);
   const [running, setRunning] = useState(false);
@@ -98,11 +104,33 @@ export default function IntakePage() {
   }
 
   function handleFiles(files: FileList | null) {
-    const file = files?.[0];
-    if (!file) return;
-    setFileName(file.name);
+    const next = files?.[0];
+    if (!next) return;
+    void readFile(next);
+  }
+
+  async function readFile(next: File) {
+    setFile(next);
+    setFileName(next.name);
     setTab("upload");
-    if (!text) setText(file.name);
+    setParsing(true);
+    setParseInfo(null);
+    try {
+      const parsed = await parseFile(next);
+      if (parsed.text) {
+        setText(parsed.text);
+        setParseInfo({ engine: parsed.engine, preview: parsed.preview });
+      } else {
+        const fallback =
+          parsed.kind === "audio" || parsed.kind === "image"
+            ? PREVIEW_TEXT[parsed.kind]
+            : "";
+        if (fallback) setText(fallback);
+        setParseInfo({ engine: parsed.engine, preview: true });
+      }
+    } finally {
+      setParsing(false);
+    }
   }
 
   function onDrop(event: React.DragEvent) {
@@ -336,50 +364,104 @@ export default function IntakePage() {
                   <input
                     ref={inputRef}
                     type="file"
-                    accept=".pdf,image/*,audio/*"
+                    accept=".pdf,.txt,.md,image/*,audio/*"
                     className="hidden"
-                    onChange={(event) => handleFiles(event.target.files)}
+                    onChange={(event) => {
+                      handleFiles(event.target.files);
+                      event.target.value = "";
+                    }}
                   />
                 </div>
 
                 {fileName && (
-                  <div className="mt-3 flex items-center gap-3 rounded-lg border border-line bg-white p-3">
-                    <div className="grid h-9 w-9 place-items-center rounded-lg bg-primary-soft text-primary">
-                      {currentChannel === "pdf" ? (
-                        <FileText size={16} />
-                      ) : currentChannel === "image" ? (
-                        <ImageIcon size={16} />
-                      ) : currentChannel === "audio" ? (
-                        <Mic size={16} />
-                      ) : (
-                        <FileText size={16} />
+                  <div className="mt-3 rounded-lg border border-line bg-white p-3">
+                    <div className="flex items-center gap-3">
+                      <div className="grid h-9 w-9 place-items-center rounded-lg bg-primary-soft text-primary">
+                        {currentChannel === "pdf" ? (
+                          <FileText size={16} />
+                        ) : currentChannel === "image" ? (
+                          <ImageIcon size={16} />
+                        ) : currentChannel === "audio" ? (
+                          <Mic size={16} />
+                        ) : (
+                          <FileText size={16} />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[12.5px] font-medium text-ink">
+                          {fileName}
+                        </div>
+                        <div className="text-[11px] text-muted">
+                          {parsing
+                            ? "Reading file…"
+                            : parseInfo
+                              ? parseInfo.engine
+                              : CHANNEL_META[currentChannel].label}
+                        </div>
+                      </div>
+                      {!parsing && parseInfo && (
+                        <Badge tone={parseInfo.preview ? "amber" : "green"}>
+                          {parseInfo.preview ? "Preview" : "Parsed"}
+                        </Badge>
                       )}
+                      <button
+                        onClick={() => {
+                          setFileName(null);
+                          setFile(null);
+                          setParseInfo(null);
+                        }}
+                        aria-label="Remove file"
+                        className="text-[#94a3b8] hover:text-ink"
+                      >
+                        <X size={15} />
+                      </button>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12.5px] font-medium text-ink">
-                        {fileName}
+                    {parseInfo?.preview && (
+                      <div className="mt-2 rounded-md border border-[#fde68a] bg-[#fffbeb] px-2.5 py-2 text-[10.5px] leading-4 text-[#92400e]">
+                        Simulated preview: OCR and speech need the FastAPI engine. Set{" "}
+                        <code className="font-mono">NEXT_PUBLIC_API_URL</code> to run SIE
+                        live, or paste the text in the Message tab.
                       </div>
-                      <div className="text-[11px] text-muted">
-                        {CHANNEL_META[currentChannel].label} · ready to process
+                    )}
+                    {!parseInfo?.preview && parseInfo && currentChannel === "pdf" && (
+                      <div className="mt-2 rounded-md border border-[#d1fae5] bg-[#ecfdf5] px-2.5 py-2 text-[10.5px] leading-4 text-[#047857]">
+                        Text extracted from the PDF in the browser. Review it below
+                        before processing.
                       </div>
+                    )}
+                  </div>
+                )}
+
+                {!parsing && text.trim().length > 0 && (
+                  <div className="mt-3">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#7c8aa0]">
+                        Extracted text
+                      </span>
+                      <span className="text-[10.5px] text-muted">editable</span>
                     </div>
-                    <button
-                      onClick={() => setFileName(null)}
-                      aria-label="Remove file"
-                      className="text-[#94a3b8] hover:text-ink"
-                    >
-                      <X size={15} />
-                    </button>
+                    <textarea
+                      value={text}
+                      onChange={(event) => setText(event.target.value)}
+                      rows={4}
+                      className="field text-[12px]"
+                    />
                   </div>
                 )}
 
                 <Button
                   variant="primary"
                   className="mt-3 w-full"
-                  disabled={running || !fileName}
+                  disabled={
+                    running || parsing || (!fileName && text.trim().length === 0)
+                  }
                   onClick={() => run(currentChannel)}
                 >
-                  {running ? (
+                  {parsing ? (
+                    <>
+                      <Loader2 size={15} className="spin-slow" /> Reading file…
+                    </>
+                  ) : running ? (
                     <>
                       <Loader2 size={15} className="spin-slow" /> Processing…
                     </>

@@ -21,6 +21,7 @@ import {
   KeyRound,
   Lock,
   MessageSquare,
+  RefreshCcw,
   Save,
   Server,
   ShieldCheck,
@@ -31,7 +32,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 export default function SettingsPage() {
-  const { pushToast } = useStore();
+  const { pushToast, resetDemo } = useStore();
   const [profile, setProfile] = useState({
     workspace: "OrderMind Demo",
     company: "Distribuidora Central S.A.",
@@ -341,6 +342,24 @@ export default function SettingsPage() {
               </div>
               <Button variant="soft" className="mt-2 w-full" onClick={saved}>
                 Manage plan
+              </Button>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Demo controls"
+              subtitle="State saved in this browser"
+              icon={<RefreshCcw size={15} />}
+            />
+            <CardBody className="space-y-2">
+              <p className="text-[11.5px] leading-5 text-muted">
+                Approvals, stock changes and new products persist across reloads.
+                Reset before a live demo to return to the seeded workspace.
+              </p>
+              <Button variant="secondary" className="w-full" onClick={resetDemo}>
+                <RefreshCcw size={14} />
+                Reset demo data
               </Button>
             </CardBody>
           </Card>
